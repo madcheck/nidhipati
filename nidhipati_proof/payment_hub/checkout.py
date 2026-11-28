@@ -282,6 +282,7 @@ document.getElementById("cf").onclick = async () => {{
   btn.disabled = false;
 }};
 </script>
+<p class="small">Before you pay: <a href="/docs/refund">refund rules and timelines</a> &#8212; card and USDC, who decides, and what you get back if delivery fails.</p>
 </body></html>
 """
 
@@ -348,6 +349,8 @@ document.getElementById("go").onclick = async () => {{
   }} catch (e) {{ say("network error: " + e.message, "bad"); btn.disabled = false; }}
 }};
 </script>
+</script>
+<p class="small">Before you pay: <a href="/docs/refund">refund rules and timelines</a> &#8212; card and USDC, who decides, and what you get back if delivery fails.</p>
 </body></html>
 """
 
@@ -391,3 +394,56 @@ def card_page(product: str, amount: str | None = None) -> tuple[str, str, str] |
     html = CARD_HTML.format(title=spec["title"], price=price, summary=spec["summary"],
                             delivery=spec["delivery"], product=product)
     return html, spec["title"], price
+
+REFUND_DOC = Path(__file__).resolve().parents[2] / "docs" / "REFUND.md"
+
+
+def _md_to_html(md: str) -> str:
+    """Минимальный markdown для правил возврата: заголовки, списки, код, абзацы.
+
+    Полноценный парсер не нужен: документ свой, формат известен, лишняя зависимость дороже.
+    """
+    import html as _html
+
+    out, in_code, in_list = [], False, False
+    for line in md.splitlines():
+        if line.startswith("```"):
+            in_code = not in_code
+            out.append("<pre>" if in_code else "</pre>")
+            continue
+        if in_code:
+            out.append(_html.escape(line))
+            continue
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            level = min(3, len(stripped) - len(stripped.lstrip("#")))
+            if in_list:
+                out.append("</ul>"); in_list = False
+            out.append(f"<h{level + 1}>{_html.escape(stripped.lstrip('#').strip())}</h{level + 1}>")
+        elif stripped.startswith(("- ", "* ")):
+            if not in_list:
+                out.append("<ul>"); in_list = True
+            out.append(f"<li>{_html.escape(stripped[2:])}</li>")
+        elif not stripped:
+            if in_list:
+                out.append("</ul>"); in_list = False
+        else:
+            if in_list:
+                out.append("</ul>"); in_list = False
+            out.append(f"<p>{_html.escape(stripped)}</p>")
+    if in_list:
+        out.append("</ul>")
+    return "\n".join(out)
+
+
+def refund_doc_page() -> str:
+    """Публичная страница правил возврата: та же политика, что в docs/REFUND.md."""
+    body = REFUND_DOC.read_text(encoding="utf-8")
+    return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            "<title>Refund rules &#8212; nidhipati</title>"
+            "<style>body{max-width:52rem;margin:2rem auto;padding:0 1rem;"
+            "font:16px/1.55 system-ui,sans-serif;color:#111}pre{background:#f5f5f5;padding:.6rem;"
+            "overflow-x:auto}</style></head><body>"
+            + _md_to_html(body) +
+            "<p><a href=\"/store\">back to the store</a></p></body></html>")

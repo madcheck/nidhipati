@@ -104,6 +104,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802 — имя метода задано stdlib
         # Витрина оплаты — HTML, поэтому до JSON-обработчика хаба.
+        if (self.path or "").rstrip("/").endswith("/docs/refund"):
+            from .payment_hub.checkout import refund_doc_page
+            body = refund_doc_page().encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "public, max-age=300")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if "/pay/checkout" in (self.path or "") or "/pay/card" in (self.path or ""):
             from urllib.parse import parse_qs, urlsplit
             qs = parse_qs(urlsplit(self.path).query)
