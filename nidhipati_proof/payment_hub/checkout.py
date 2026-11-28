@@ -380,6 +380,17 @@ def funnel_bump(kind: str, product: str) -> None:
         pass
 
 
+def resolve_product(product: str, seats_left: int | None) -> str:
+    """Какая цена положена: founding, пока места есть; иначе обычная.
+
+    29.11.2026: правило жило внутри обработчика `http_mcp` и не проверялось тестом —
+    «11-й покупатель платит $199» было обещанием без прямой проверки.
+    """
+    if product == FOUNDING_PRODUCT and seats_left == 0:
+        return FULL_PRODUCT
+    return product
+
+
 def card_page(product: str, amount: str | None = None) -> tuple[str, str, str] | None:
     """Страница оплаты картой: одна кнопка → провайдерская форма → USDC нам.
 

@@ -50,8 +50,10 @@ def test_offer_closes_at_ten():
 
 def test_card_page_switches_to_full_price_when_closed():
     src = (ROOT / "nidhipati_proof" / "http_mcp.py").read_text(encoding="utf-8")
-    assert "founding_seats_left(get_store())" in src
-    assert "product = FULL_PRODUCT" in src
+    # 29.11.2026: правило вынесено в resolve_product(), обработчик лишь зовёт её
+    assert "resolve_product(product, founding_seats_left(get_store()))" in src
+    from nidhipati_proof.payment_hub.checkout import FOUNDING_PRODUCT, FULL_PRODUCT, resolve_product
+    assert resolve_product(FOUNDING_PRODUCT, 0) == FULL_PRODUCT
     assert PRODUCTS[FOUNDING_PRODUCT]["price_usd"] == "19"
     assert PRODUCTS[FULL_PRODUCT]["price_usd"] == "199"
 
@@ -64,3 +66,28 @@ def test_counter_failure_does_not_block_a_sale():
     assert founding_seats_left(Broken()) is None
     src = (ROOT / "nidhipati_proof" / "http_mcp.py").read_text(encoding="utf-8")
     assert "не блокируем оплату из-за счётчика" in src
+
+
+def test_founding_price_ends_when_seats_run_out():
+    """Оффер «первые 10» закрывается кодом: 11-й покупатель получает обычную цену."""
+    from nidhipati_proof.payment_hub.checkout import (FOUNDING_PRODUCT, FULL_PRODUCT, PRODUCTS,
+                                                     resolve_product)
+
+    assert resolve_product(FOUNDING_PRODUCT, 5) == FOUNDING_PRODUCT
+    assert resolve_product(FOUNDING_PRODUCT, 1) == FOUNDING_PRODUCT
+    assert resolve_product(FOUNDING_PRODUCT, 0) == FULL_PRODUCT
+    assert PRODUCTS[FULL_PRODUCT]["price_usd"] == "199"
+
+
+def test_other_products_ignore_seats():
+    from nidhipati_proof.payment_hub.checkout import resolve_product
+
+    assert resolve_product("sheet-doctor", 0) == "sheet-doctor"
+    assert resolve_product("sheet-doctor", None) == "sheet-doctor"
+
+
+def test_unknown_seats_do_not_kill_the_offer():
+    """Счётчик недоступен (None) — не наказываем покупателя ценой $199."""
+    from nidhipati_proof.payment_hub.checkout import FOUNDING_PRODUCT, resolve_product
+
+    assert resolve_product(FOUNDING_PRODUCT, None) == FOUNDING_PRODUCT
