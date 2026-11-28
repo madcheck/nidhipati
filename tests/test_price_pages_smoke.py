@@ -36,3 +36,26 @@ def test_founding_price_is_cheaper_than_full():
     """Якорь: founding $19 против обычных $199 — иначе «скидка» не скидка."""
     assert int(PRODUCTS["agent-spend-audit-founding"]["price_usd"]) < int(PRODUCTS["agent-spend-audit"]["price_usd"])
     assert "first 10" in PRODUCTS["agent-spend-audit-founding"]["title"]
+
+
+def test_store_prices_match_catalog():
+    def fake(url, timeout=25):
+        return 200, ('<a href="https://x/pay/card?product=site-guard-year">$49</a>'
+                     '<a href="https://x/pay/card?product=sheet-doctor">$19</a>')
+
+    assert smoke_prices.check_store("https://x", fake) == []
+
+
+def test_store_with_wrong_price_is_reported():
+    def fake(url, timeout=25):
+        return 200, '<a href="https://x/pay/card?product=sheet-doctor">$49</a>'
+
+    problems = smoke_prices.check_store("https://x", fake)
+    assert any("sheet-doctor" in p for p in problems)
+
+
+def test_store_absence_of_product_is_not_an_error():
+    def fake(url, timeout=25):
+        return 200, "<p>только бесплатный скан</p>"
+
+    assert smoke_prices.check_store("https://x", fake) == []

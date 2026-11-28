@@ -33,6 +33,27 @@ def check(base: str, fetcher=None) -> list[str]:
     return problems
 
 
+def check_store(base: str, fetcher=None) -> list[str]:
+    """Витрина (attest /store) против каталога: если товар показан, цена рядом должна совпасть.
+
+    Ставим в провал только противоречие: отсутствие товара на витрине — решение продукта, не ошибка цены.
+    """
+    fetch = fetcher or _fetch
+    code, html = fetch(f"{base.rstrip('/')}/store")
+    if code != 200:
+        return [f"/store: HTTP {code}"]
+    problems = []
+    for pid, product in PRODUCTS.items():
+        marker = f"product={pid}"
+        if marker not in html:
+            continue
+        idx = html.find(marker)
+        window = html[max(0, idx - 600): idx + 600]
+        if f"${product['price_usd']}" not in window:
+            problems.append(f"{pid}: на витрине нет ${product['price_usd']} рядом со ссылкой на кассу")
+    return problems
+
+
 def _fetch(url: str) -> tuple[int, str]:
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 Thorium/120"})
     try:
@@ -47,8 +68,12 @@ def _fetch(url: str) -> tuple[int, str]:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="https://nidhipati.ailegal.legal")
+    ap.add_argument("--store", default=None, help="проверить и витрину, например https://attest.rta.lat")
     a = ap.parse_args()
     problems = check(a.base)
+    if a.store:
+        print(f"витрина: {a.store}/store")
+        problems += check_store(a.store)
     print(f"продуктов: {len(PRODUCTS)} · проблем: {len(problems)}")
     for p in problems:
         print("  -", p)
