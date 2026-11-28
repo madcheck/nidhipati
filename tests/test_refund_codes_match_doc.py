@@ -14,13 +14,19 @@ DOC = ROOT / "docs" / "REFUND.md"
 
 #: коды, которые ручка возврата реально отдаёт
 EXPECTED = ("order_id_required", "not_found", "duplicate", "NOT_PAID",
-            "reason_required", "evidence_required")
+            "reason_required", "evidence_required", "admin_token_required")
 
 
 def _refund_section() -> str:
+    """Возврат живёт в двух местах: диспетчер проверяет админ-токен, _handle_refund пишет статус.
+
+    29.11.2026: я вычеркнул `admin_token_required` из документа, потому что искал только в _handle_refund.
+    Проверка живого эндпоинта показала 403 — код был прав, а мой тест смотрел в одно место.
+    """
     src = WEB.read_text(encoding="utf-8")
-    start = src.index("def _handle_refund")
-    return src[start:start + 4000]
+    dispatcher = src[src.index('endswith("/pay/refund")') - 200: src.index('endswith("/pay/refund")') + 600]
+    handler = src[src.index("def _handle_refund"): src.index("def _handle_refund") + 4000]
+    return dispatcher + handler
 
 
 def test_handler_returns_documented_codes():
