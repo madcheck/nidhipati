@@ -1,0 +1,38 @@
+"""Смоук цен: логика сверки каталога и страницы (без сети — подменяем fetcher)."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+import smoke_prices  # noqa: E402
+
+from nidhipati_proof.payment_hub.checkout import PRODUCTS  # noqa: E402
+
+
+def test_all_prices_match_when_pages_render_catalog():
+    def fake(url: str):
+        pid = url.split("product=")[1]
+        return 200, f"<p>{PRODUCTS[pid]['price_usd']} USD</p>"
+
+    assert smoke_prices.check("https://x", fake) == []
+
+
+def test_mismatch_is_reported():
+    def fake(url: str):
+        return 200, "<p>1 USD</p>"
+
+    problems = smoke_prices.check("https://x", fake)
+    assert len(problems) == len(PRODUCTS)
+    assert "на странице нет" in problems[0]
+
+
+def test_http_error_is_reported():
+    assert smoke_prices.check("https://x", lambda url: (500, ""))[0].startswith("agent-spend-audit")
+
+
+def test_founding_price_is_cheaper_than_full():
+    """Якорь: founding $19 против обычных $199 — иначе «скидка» не скидка."""
+    assert int(PRODUCTS["agent-spend-audit-founding"]["price_usd"]) < int(PRODUCTS["agent-spend-audit"]["price_usd"])
+    assert "first 10" in PRODUCTS["agent-spend-audit-founding"]["title"]
