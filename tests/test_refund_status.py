@@ -349,3 +349,14 @@ def test_unbuilt_product_cannot_take_money():
     assert "Pay 19 USD by card" not in page[0], "кнопка оплаты на неготовом товаре"
     assert waitlist_page("channel-vault-export")[1].startswith("Channel Vault")
     assert is_available("agent-spend-audit") is True
+
+
+def test_runbook_covers_chargeback_and_proof_of_delivery():
+    """29.11.2026: спор и возврат — разные механизмы; двойной возврат недопустим."""
+    from pathlib import Path
+
+    text = Path("docs/REFUND.md").read_text(encoding="utf-8").lower()
+    assert "chargeback" in text and "не возвращаем второй раз" in text
+    assert "не вызываем" in text, "нельзя ставить refunded при открытом споре"
+    assert "basescan" in text and "success" in text
+    assert "письменн" in text and "бирж" in text
