@@ -272,10 +272,19 @@ def _handle_refund(payload: Mapping[str, Any]) -> tuple[int, dict[str, Any], dic
         meta["refund_tx_hash"] = tx_hash
     if refund_ref:
         meta["refund_ref"] = refund_ref
+    # 29.11.2026: два одновременных запроса оба проходили проверку статуса и оба отправляли письмо
+    # и отзыв доступа. Уникальный event_key — это и есть захват: кто вставил, тот и делает возврат.
+    recorded = store.record_event(event_key=f"refund:{order_id}", order_id=order_id,
+                                  provider=order.provider or "manual", status="refunded",
+                                  raw={"reason": reason, "tx_hash": tx_hash, "refund_ref": refund_ref})
+    if not recorded:
+        fresh = store.get_order(order_id)
+        if fresh is not None and fresh.status == "refunded":
+            return _json(200, {"ok": True, "duplicate": True, "order": fresh.__dict__})
+        # событие есть, а статус не обновлён (падение между шагами) — доводим до конца без второго письма
+        store.update_status(order_id, "refunded", meta=meta)
+        return _json(200, {"ok": True, "recovered": True, "order": store.get_order(order_id).__dict__})
     store.update_status(order_id, "refunded", meta=meta)
-    store.record_event(event_key=f"refund:{order_id}", order_id=order_id,
-                       provider=order.provider or "manual", status="refunded",
-                       raw={"reason": reason, "tx_hash": tx_hash, "refund_ref": refund_ref})
     # Отзыв доступа: если хук умеет — отзываем сразу, если нет — фиксируем «нужен ручной отзыв».
     revoke_note = "skipped"
     try:

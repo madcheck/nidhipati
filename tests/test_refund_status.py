@@ -374,3 +374,22 @@ def test_amount_cannot_be_overridden_by_query_or_payload():
     status, body, _ = _handle_create({"order_id": "cheap", "amount_fiat": "1",
                                       "currency": "USD", "product_id": "agent-spend-audit"})
     assert status == 400 and body["error"] == "amount_mismatch", body
+
+
+def test_second_refund_is_stopped_by_the_event_key(api):
+    """29.11.2026: два одновременных возврата оба проходили проверку статуса (гонка).
+
+    Захват — уникальный event_key: кто вставил событие, тот и делает возврат; второй получает duplicate.
+    """
+    call, _ = api
+    from nidhipati_proof.payment_hub.web import get_store
+
+    store = get_store()
+    assert store.record_event(event_key="refund:ord-refund", order_id="ord-refund",
+                              provider="test", status="refunded", raw={"reason": "race"}) is True
+    code, body, _ = call("POST", "/pay/refund", {
+        "order_id": "ord-refund", "reason": "late",
+        "tx_hash": "0x" + "12" * 32},
+        headers={"X-Nidhipati-Admin": "s3cret-admin"})
+    assert code == 200
+    assert body.get("duplicate") is True or body.get("recovered") is True, body
