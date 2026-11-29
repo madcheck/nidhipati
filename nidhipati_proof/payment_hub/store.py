@@ -205,7 +205,10 @@ class PaymentStore:
                         "provider": row["provider"],
                         "reason": meta.get("refund_reason", ""),
                         "evidence": meta.get("refund_tx_hash") or meta.get("refund_ref") or "",
-                        "refunded_at": meta.get("refunded_at") or row.get("updated_at") or ""})
+                        "refunded_at": meta.get("refunded_at") or row.get("updated_at") or "",
+                        # 29.11.2026: реестр показывал деньги, но не показывал, отозван ли доступ —
+                        # возврат без отзыва оставался невидимым долгом.
+                        "revoke_note": meta.get("revoke_note") or ""})
         return out
 
     def update_status(self, order_id: str, status: str, **fields: Any) -> bool:
