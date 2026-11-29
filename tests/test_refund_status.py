@@ -258,7 +258,7 @@ def test_unpaid_order_cannot_be_refunded(api):
     """«Возврат» неоплаченного заказа — это возврат денег, которых не было."""
     call, _ = api
     code, body, _ = call("POST", "/pay/create", {
-        "order_id": "pending-1", "amount_fiat": "199", "currency": "USD",
+        "order_id": "pending-1", "amount_fiat": "19", "currency": "USD",
         "product_id": "crypto-mcp-month", "customer_email": "buyer@example.com"})
     assert code == 200, body
     code, body, _ = call("POST", "/pay/refund", {
@@ -360,3 +360,17 @@ def test_runbook_covers_chargeback_and_proof_of_delivery():
     assert "не вызываем" in text, "нельзя ставить refunded при открытом споре"
     assert "basescan" in text and "success" in text
     assert "письменн" in text and "бирж" in text
+
+
+def test_amount_cannot_be_overridden_by_query_or_payload():
+    """29.11.2026: ?amount=1 подменял цену каталога, и create принимал любую сумму."""
+    from nidhipati_proof.payment_hub.checkout import card_page
+    from nidhipati_proof.payment_hub.web import _handle_create
+
+    page = card_page("agent-spend-audit", "1")
+    assert page is not None
+    assert "199 USD" in page[0] and "1 USD" not in page[0], "цена из query попала на страницу"
+
+    status, body, _ = _handle_create({"order_id": "cheap", "amount_fiat": "1",
+                                      "currency": "USD", "product_id": "agent-spend-audit"})
+    assert status == 400 and body["error"] == "amount_mismatch", body

@@ -80,13 +80,14 @@ def test_unknown_product_gets_no_form(hub, monkeypatch):
 
 def test_price_below_catalog_gets_no_form(hub, monkeypatch):
     _install_fetch(monkeypatch, {TX: _receipt(1_000_000)})
-    hub._handle_create({"order_id": "c-3", "amount_fiat": "0.001",
-                        "product_id": "agent-spend-audit",
-                        "customer_email": "victim@example.com"})
+    # 29.11.2026: сумма ниже каталожной больше не создаёт заказ вовсе — отказ на входе,
+    # а не «форма не отправлена» после оплаты.
+    status, payload, _ = hub._handle_create({"order_id": "c-3", "amount_fiat": "0.001",
+                                             "product_id": "agent-spend-audit",
+                                             "customer_email": "victim@example.com"})
+    assert status == 400 and payload["error"] == "amount_mismatch"
     status, payload, _ = hub._handle_confirm({"order_id": "c-3", "tx_hash": TX})
-    assert status == 200
-    assert payload["intake_email_sent"] is False
-    assert payload["intake_skipped_reason"] == "amount_does_not_match_catalog_price"
+    assert status == 404, "заказ с неверной суммой не должен существовать"
 
 
 def test_owner_is_still_notified_for_odd_orders(hub, monkeypatch):

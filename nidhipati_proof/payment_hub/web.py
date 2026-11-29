@@ -490,6 +490,20 @@ def _handle_create(payload: dict[str, Any]):
             return _json(409, {"error": "not_available", "code": "NOT_AVAILABLE", "retryable": False,
                                "hint": "продукт ещё не собран: оплату не принимаем, оформляется waitlist"})
     amount_fiat = str(payload.get("amount_fiat") or "").strip()
+    if product_id:
+        from .checkout import PRODUCTS
+
+        spec = PRODUCTS.get(product_id)
+        if spec is not None:
+            expected = str(spec["price_usd"])
+            try:
+                same = abs(float(amount_fiat) - float(expected)) < 0.005
+            except (TypeError, ValueError):
+                same = False
+            if not same:
+                return _json(400, {"error": "amount_mismatch", "code": "AMOUNT_MISMATCH",
+                                   "retryable": False,
+                                   "hint": f"цена {product_id} — {expected} USD; сумма из запроса не совпадает"})
     currency = str(payload.get("currency") or "USD").strip().upper()
     product_id = str(payload.get("product_id") or "nidhipati").strip()
     customer_email = payload.get("customer_email")

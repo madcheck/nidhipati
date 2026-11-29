@@ -439,7 +439,9 @@ def card_page(product: str, amount: str | None = None) -> tuple[str, str, str] |
         return None
     if not is_available(product):
         return waitlist_page(product)
-    price = str(amount or spec["price_usd"])
+    # 29.11.2026: `amount` приходил из query и подменял цену каталога — можно было открыть
+    # ?amount=1 и заплатить 1 USD за аудит. Цена берётся только из каталога.
+    price = str(spec["price_usd"])
     html = CARD_HTML.format(title=spec["title"], price=price, summary=spec["summary"],
                             delivery=spec["delivery"], product=product)
     return html, spec["title"], price
