@@ -147,3 +147,28 @@ def test_landing_pages_beyond_index_html_are_scanned():
 
     names = {str(p) for p in pc.page_files()}
     assert any(n.endswith("0vas/root-check.html") for n in names)
+
+
+def test_cashier_page_must_show_the_catalog_price():
+    """29.11.2026: сверка смотрела страницы → кассу, но не саму кассу."""
+    import price_consistency as pc
+
+    known = {"a": 199, "agent-spend-audit-founding": 19, "agent-spend-audit": 199}
+    pages = {
+        "a": "<div>$199</div>",
+        "agent-spend-audit-founding": "<div>19 USD</div><p>Same audit as the $199 one</p>",
+        "agent-spend-audit": "<div>$199</div>",
+    }
+    issues = pc.cashier_price_problems(known, fetch=lambda url: pages[url.rsplit("=", 1)[-1]])
+    assert issues == []
+
+
+def test_cashier_wrong_price_is_an_error_and_missing_anchor_is_a_warning():
+    import price_consistency as pc
+
+    known = {"agent-spend-audit-founding": 19, "agent-spend-audit": 199}
+    pages = {"agent-spend-audit-founding": "<div>$49</div>"}
+    issues = pc.cashier_price_problems(known, fetch=lambda url: pages[url.rsplit("=", 1)[-1]])
+    levels = {(i["slug"], i["level"]) for i in issues}
+    assert ("agent-spend-audit-founding", "error") in levels
+    assert ("agent-spend-audit-founding", "warn") in levels

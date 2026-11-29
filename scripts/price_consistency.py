@@ -77,6 +77,38 @@ def unreachable_products(issues: list[dict], texts: dict[str, str]) -> list[dict
     return issues
 
 
+CASHIER = "https://nidhipati.ailegal.legal/pay/card?product="
+
+
+def cashier_price_problems(known: dict[str, int] | None = None, fetch=None) -> list[dict]:
+    """Каждая страница оплаты показывает ровно ту цену, что в каталоге (и якорь для founding).
+
+    29.11.2026: сверка проверяла страницы → кассу, но не саму кассу: если шаблон оплаты начнёт
+    показывать другую сумму, покупатель увидит её на последнем шаге, а отчёт останется зелёным.
+    """
+    import urllib.request
+
+    known = known or prices()
+    fetch = fetch or (lambda url: urllib.request.urlopen(url, timeout=20).read().decode("utf-8", "replace"))
+    issues = []
+    for slug, price in sorted(known.items()):
+        try:
+            body = fetch(CASHIER + slug)
+        except Exception as exc:  # noqa: BLE001 — сеть: честно «не проверили»
+            issues.append({"level": "warn", "slug": slug, "page": CASHIER + slug,
+                           "why": f"страница оплаты не открылась: {type(exc).__name__}"})
+            continue
+        if f"${price}" not in body and f"{price} USD" not in body:
+            issues.append({"level": "error", "slug": slug, "page": CASHIER + slug,
+                           "why": f"на странице оплаты нет цены ${price} из каталога"})
+        if slug.endswith("-founding"):
+            base = known.get(slug[: -len("-founding")])
+            if base and f"${base}" not in body:
+                issues.append({"level": "warn", "slug": slug, "page": CASHIER + slug,
+                               "why": f"нет якоря: на странице оплаты не видно базовой цены ${base}"})
+    return issues
+
+
 def malformed_links(text: str) -> list[dict]:
     """Ссылки, где второй параметр приклеен через «?» — касса такой товар не найдёт."""
     return [{"level": "error", "why": "двойной вопросительный в ссылке кассы: "
@@ -152,10 +184,17 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--write", default="")
+    ap.add_argument("--cashier", action="store_true", help="сверить цену на страницах оплаты (сеть)")
     a = ap.parse_args()
     if a.write:
         print("записано:", write_table(Path(a.write)))
     res = run()
+    if a.cashier:
+        extra = cashier_price_problems()
+        res["issues"].extend(extra)
+        res["errors"] += sum(1 for x in extra if x["level"] == "error")
+        res["ok"] = res["errors"] == 0
+        print(f"страницы оплаты: {res['products_in_cashier']} · замечаний: {len(extra)}")
     if a.json:
         print(json.dumps(res, ensure_ascii=False, indent=1))
     else:
