@@ -325,6 +325,9 @@ input{{font:inherit;padding:10px;border:1px solid #cfd5df;border-radius:8px;widt
 <div class="box">
 <input id="email" placeholder="email for the receipt (required)" autocomplete="email">
 <p class="s">Card is processed by PayGate.to; the settlement arrives to us in USDC. We never see your card number.</p>
+<p class="s" id="fx">The price above is invoiced in <b>USD</b>. If your card is in another currency, your bank
+converts it and charges its own rate — we do not set or add that rate, and the amount on your statement may
+differ by a few percent. The same holds for refunds: they come back to the same card, converted back by the bank.</p>
 <button id="go">Pay {price} USD by card</button>
 <p id="out" class="s">Nothing charged yet.</p>
 </div>
