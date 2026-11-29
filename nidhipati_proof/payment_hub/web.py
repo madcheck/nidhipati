@@ -253,6 +253,18 @@ def _handle_refund(payload: Mapping[str, Any]) -> tuple[int, dict[str, Any], dic
     if not tx_hash and not refund_ref:
         return _json(400, {"error": "evidence_required",
                            "hint": "нужен tx_hash (USDC) или refund_ref (карта): без него возврат не проверить"})
+    # 29.11.2026: раньше принималась любая строка. «0xa» в статусе refunded — это запись
+    # «деньги вернули», которую невозможно проверить; а один и тот же хеш на двух заказах —
+    # способ пометить возвращённым то, чего не возвращали.
+    if tx_hash and not __import__("re").fullmatch(r"0x[0-9a-fA-F]{64}", tx_hash):
+        return _json(400, {"error": "invalid_tx_hash", "code": "BAD_EVIDENCE", "retryable": False,
+                           "hint": "USDC-хеш — 0x и 64 hex-символа; скопируйте из Basescan целиком"})
+    if tx_hash:
+        for other in store.list_refunded(limit=500):
+            if other.get("order_id") != order_id and other.get("evidence") == tx_hash:
+                return _json(409, {"error": "evidence_reused", "code": "EVIDENCE_REUSED",
+                                   "retryable": False,
+                                   "hint": f"этот хеш уже записан возвратом по заказу {other.get('order_id')}"})
     meta = dict(order.meta or {})
     meta.update({"refund_reason": reason, "refunded_at": __import__("datetime").datetime.now(
         __import__("datetime").timezone.utc).isoformat(timespec="seconds")})

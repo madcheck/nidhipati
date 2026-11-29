@@ -58,12 +58,12 @@ def test_refund_marks_order_and_keeps_the_hash(api):
     call, _ = api
     code, body, _ = call("POST", "/pay/refund",
                          {"order_id": "ord-refund", "reason": "не доставлено вовремя",
-                          "tx_hash": "0xrefund"},
+                          "tx_hash": "0xabababababababababababababababababababababababababababababababab"},
                          {"X-Nidhipati-Admin": "s3cret-admin"})
     assert code == 200 and body["ok"] is True
     order = body["order"]
     assert order["status"] == "refunded"
-    assert order["meta"]["refund_tx_hash"] == "0xrefund"
+    assert order["meta"]["refund_tx_hash"] == "0xabababababababababababababababababababababababababababababababab"
     assert "не доставлено" in order["meta"]["refund_reason"]
 
     # страница заказа отдаёт тот же статус — возврат виден покупателю
@@ -83,16 +83,16 @@ def test_card_refund_accepts_provider_reference(api):
 def test_second_refund_is_idempotent(api):
     call, _ = api
     headers = {"X-Nidhipati-Admin": "s3cret-admin"}
-    call("POST", "/pay/refund", {"order_id": "ord-refund", "reason": "late", "tx_hash": "0xa"}, headers)
+    call("POST", "/pay/refund", {"order_id": "ord-refund", "reason": "late", "tx_hash": "0xabababababababababababababababababababababababababababababababab"}, headers)
     code, body, _ = call("POST", "/pay/refund",
-                         {"order_id": "ord-refund", "reason": "late again", "tx_hash": "0xb"}, headers)
+                         {"order_id": "ord-refund", "reason": "late again", "tx_hash": "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"}, headers)
     assert code == 200 and body["duplicate"] is True
 
 
 def test_unknown_order_is_404(api):
     call, _ = api
     code, body, _ = call("POST", "/pay/refund",
-                         {"order_id": "nope", "reason": "x", "tx_hash": "0x"},
+                         {"order_id": "nope", "reason": "x", "tx_hash": "0xabababababababababababababababababababababababababababababababab"},
                          {"X-Nidhipati-Admin": "s3cret-admin"})
     assert code == 404 and body["error"] == "not_found"
 
@@ -101,7 +101,7 @@ def test_no_admin_token_configured_means_closed(api, monkeypatch):
     call, _ = api
     monkeypatch.delenv("NIDHIPATI_ADMIN_TOKEN", raising=False)
     code, _, _ = call("POST", "/pay/refund", {"order_id": "ord-refund", "reason": "x",
-                                              "tx_hash": "0x"},
+                                              "tx_hash": "0xabababababababababababababababababababababababababababababababab"},
                       {"X-Nidhipati-Admin": "s3cret-admin"})
     assert code == 403
 
@@ -143,14 +143,14 @@ def test_refund_emails_the_buyer(mailed):
     call, sent = mailed
     code, body, _ = call("POST", "/pay/refund",
                          {"order_id": "ord-refund", "reason": "не доставлено вовремя",
-                          "tx_hash": "0xrefund"},
+                          "tx_hash": "0xabababababababababababababababababababababababababababababababab"},
                          {"X-Nidhipati-Admin": "s3cret-admin"})
     assert code == 200 and body["refund_email"] == "sent"
     assert sent, "письмо о возврате не отправлено"
     to, subject, text = sent[-1]
     assert "buyer@example.com" in to
     assert "возврат" in subject.lower()
-    assert "0xrefund" in text and "не доставлено" in text
+    assert "0xabab" in text and "не доставлено" in text
 
 
 def test_refund_records_email_failure_honestly(mailed, monkeypatch):
@@ -159,7 +159,7 @@ def test_refund_records_email_failure_honestly(mailed, monkeypatch):
 
     monkeypatch.setattr(intake, "_send", lambda to, subject, body: "SMTP is not configured")
     code, body, _ = call("POST", "/pay/refund",
-                         {"order_id": "ord-refund", "reason": "late", "tx_hash": "0x1"},
+                         {"order_id": "ord-refund", "reason": "late", "tx_hash": "0xefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef"},
                          {"X-Nidhipati-Admin": "s3cret-admin"})
     assert code == 200 and "SMTP" in body["refund_email"]
 
@@ -174,12 +174,12 @@ def test_refunds_registry_lists_what_was_returned(mailed):
     call, _ = mailed
     headers = {"X-Nidhipati-Admin": "s3cret-admin"}
     call("POST", "/pay/refund", {"order_id": "ord-refund", "reason": "не доставлено",
-                                 "tx_hash": "0xabc"}, headers)
+                                 "tx_hash": "0xefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef"}, headers)
     code, body, _ = call("GET", "/pay/refunds", None, headers)
     assert code == 200
     assert body["count"] == 1
     row = body["refunds"][0]
-    assert row["order_id"] == "ord-refund" and row["evidence"] == "0xabc"
+    assert row["order_id"] == "ord-refund" and row["evidence"].startswith("0xefef")
     assert row["reason"].startswith("не доставлено")
     assert body["total_fiat"] == 19.0
 
@@ -262,7 +262,7 @@ def test_unpaid_order_cannot_be_refunded(api):
         "product_id": "crypto-mcp-month", "customer_email": "buyer@example.com"})
     assert code == 200, body
     code, body, _ = call("POST", "/pay/refund", {
-        "order_id": "pending-1", "reason": "передумал", "tx_hash": "0xdead"},
+        "order_id": "pending-1", "reason": "передумал", "tx_hash": "0xefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef"},
         headers={"X-Nidhipati-Admin": "s3cret-admin"})
     assert code == 409 and body["code"] == "NOT_PAID", body
     assert "hint" in body
@@ -271,7 +271,7 @@ def test_unpaid_order_cannot_be_refunded(api):
 def test_paid_order_refund_still_works(api):
     call, order = api
     code, body, _ = call("POST", "/pay/refund", {
-        "order_id": "ord-refund", "reason": "не доставлено в срок", "tx_hash": "0xabc"},
+        "order_id": "ord-refund", "reason": "не доставлено в срок", "tx_hash": "0xefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef"},
         headers={"X-Nidhipati-Admin": "s3cret-admin"})
     assert code == 200 and body["ok"] is True, body
     assert body["order"]["status"] == "refunded"
@@ -281,7 +281,7 @@ def test_refund_reports_what_happened_to_access(api):
     """Деньги вернули — а доступ? Ответ обязан это назвать, а не молчать."""
     call, _ = api
     code, body, _ = call("POST", "/pay/refund", {
-        "order_id": "ord-refund", "reason": "не доставлено", "tx_hash": "0xabc"},
+        "order_id": "ord-refund", "reason": "не доставлено", "tx_hash": "0xefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef"},
         headers={"X-Nidhipati-Admin": "s3cret-admin"})
     assert code == 200, body
     assert "revoke" in body, body
@@ -300,3 +300,40 @@ def test_manual_hook_says_revocation_is_manual():
 
     res = ManualFulfillment().revoke(order=_Order(), reason="refund")
     assert res["revoked"] is False and res["note"] == "manual_revocation_required"
+
+
+def test_garbage_tx_hash_is_rejected(api):
+    """29.11.2026: принималась любая строка — статус refunded мог стоять без проверяемого перевода."""
+    call, _ = api
+    for bad in ("0xrefund", "0x", "abc", "0x" + "z" * 64):
+        code, body, _ = call("POST", "/pay/refund", {
+            "order_id": "ord-refund", "reason": "late", "tx_hash": bad},
+            headers={"X-Nidhipati-Admin": "s3cret-admin"})
+        assert code == 400 and body["error"] == "invalid_tx_hash", (bad, body)
+
+
+def test_one_tx_hash_cannot_refund_two_orders(api):
+    """Один и тот же хеш на двух заказах — способ пометить возвращённым то, чего не возвращали."""
+    call, _ = api
+    h = "0x" + "12" * 32
+    code, _, _ = call("POST", "/pay/refund", {"order_id": "ord-refund", "reason": "late", "tx_hash": h},
+                      headers={"X-Nidhipati-Admin": "s3cret-admin"})
+    assert code == 200
+    # второй оплаченный заказ с тем же хешем
+    store = __import__("nidhipati_proof.payment_hub.web", fromlist=["get_store"]).get_store()
+    from nidhipati_proof.payment_hub.store import OrderRecord
+    store.upsert_order(OrderRecord(order_id="ord-second", product_id="agent-spend-audit",
+                                   amount_fiat="199", currency="USD", status="paid",
+                                   provider="test", provider_ref="r2"))
+    code, body, _ = call("POST", "/pay/refund", {"order_id": "ord-second", "reason": "late", "tx_hash": h},
+                         headers={"X-Nidhipati-Admin": "s3cret-admin"})
+    assert code == 409 and body["error"] == "evidence_reused", body
+
+
+def test_runbook_documents_evidence_format_and_provider_failure():
+    from pathlib import Path
+
+    text = Path("docs/REFUND.md").read_text(encoding="utf-8")
+    assert "64 hex" in text
+    assert "evidence_reused" in text
+    assert "в обработке" in text and "не ставить" in text
