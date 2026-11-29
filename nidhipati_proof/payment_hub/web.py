@@ -128,6 +128,11 @@ def handle_pay_request(method: str, raw_url: str, headers: Mapping[str, str], bo
         return None
     qs = dict(urllib.parse.parse_qsl(parsed.query, keep_blank_values=True))
 
+    # 30.11.2026: модуль robokassa.py умел подписи и ссылки, но HTTP-приёма уведомления не было —
+    # одобренная заявка всё равно не засчитала бы оплату. Result URL у Robokassa приходит GET или POST.
+    if path.rstrip("/").startswith("/pay/robokassa/"):
+        return _handle_robokassa(path.rstrip("/").rsplit("/", 1)[-1], method, qs, body, headers)
+
     if method == "GET":
         # Callback can arrive as GET with query params (common gateway pattern)
         if path.rstrip("/").endswith("/pay/callback") and qs:
@@ -198,6 +203,57 @@ def _handle_callback(parsed: urllib.parse.SplitResult, params: Mapping[str, str]
         "reason": result.reason,
         "fulfillment": fulfillment,
     })
+
+
+def _handle_robokassa(action: str, method: str, qs: Mapping[str, str],
+                      body: bytes | None, headers: Mapping[str, str]):
+    """Robokassa: Result URL (уведомление) и Success/Fail (возврат человека).
+
+    Ответ на Result URL — не JSON, а строка `OK<InvId>`: иначе Robokassa повторяет уведомление.
+    """
+    import os
+
+    from . import robokassa as rk
+
+    params = dict(qs)
+    if method == "POST" and body:
+        params.update({k: v for k, v in urllib.parse.parse_qsl(body.decode("utf-8", "replace"),
+                                                               keep_blank_values=True)})
+    if action == "success":
+        return (200, {"ok": True, "paid": True, "note": "Robokassa вернул покупателя после оплаты"},
+                {"content-type": "application/json; charset=utf-8"})
+    if action == "fail":
+        return (200, {"ok": False, "paid": False, "note": "оплата отменена на стороне Robokassa"},
+                {"content-type": "application/json; charset=utf-8"})
+    if action != "result":
+        return _json(404, {"error": "unknown_robokassa_action", "action": action})
+    password2 = os.environ.get("ROBOKASSA_PASSWORD2") or os.environ.get("ROBOKASSA_PASS") or ""
+    if not password2:
+        return _json(503, {"error": "robokassa_not_configured",
+                           "hint": "нет ROBOKASSA_PASSWORD2 в окружении — уведомление принять нечем"})
+    out_sum = str(params.get("OutSum") or "")
+    inv_id = str(params.get("InvId") or "")
+    signature = str(params.get("SignatureValue") or "")
+    if not (out_sum and inv_id and signature):
+        return _json(400, {"error": "missing_fields", "need": ["OutSum", "InvId", "SignatureValue"]})
+    try:
+        inv_int = int(inv_id)
+    except ValueError:
+        return _json(400, {"error": "bad_inv_id", "hint": "InvId должен быть числом из заказа"})
+    if not rk.verify_result(out_sum, inv_int, signature, password2):
+        return _json(403, {"error": "bad_signature",
+                           "hint": "подпись Result URL не совпала: проверьте Password2 и порядок полей"})
+    store = get_store()
+    order = store.get_order_by_inv_id(inv_id) if hasattr(store, "get_order_by_inv_id") else None
+    event_key = f"robokassa:{inv_id}"
+    recorded = store.record_event(event_key=event_key, order_id=order.order_id if order else None,
+                                  provider="robokassa", status="paid",
+                                  raw={"out_sum": out_sum, "inv_id": inv_id})
+    if order is not None and order.status != "paid":
+        store.update_status(order.order_id, "paid")
+    # Robokassa ждёт именно этот текст; повтор уведомления — не ошибка.
+    text = f"OK{inv_id}"
+    return (200, text, {"content-type": "text/plain; charset=utf-8"})
 
 
 def _admin_ok(headers: Mapping[str, str]) -> bool:
