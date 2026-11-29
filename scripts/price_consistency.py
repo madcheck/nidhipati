@@ -70,8 +70,15 @@ def unreachable_products(issues: list[dict], texts: dict[str, str]) -> list[dict
     for text in texts.values():
         linked.update(PRODUCT_RE.findall(text))
     known = prices()
+    from nidhipati_proof.payment_hub.checkout import PRODUCTS
     for slug in sorted(known):
-        if slug not in linked:
+        if slug in linked:
+            continue
+        # Снятый товар и не должен светиться: это лист ожидания, а не потерянная ссылка.
+        if PRODUCTS.get(slug, {}).get("available") is False:
+            issues.append({"level": "info", "slug": slug,
+                           "why": "снят с продажи (лист ожидания) — ссылок на него быть не должно"})
+        else:
             issues.append({"level": "warn", "slug": slug,
                            "why": f"товар в кассе ${known[slug]}, но ни одна страница на него не ссылается"})
     return issues
@@ -91,6 +98,11 @@ def cashier_price_problems(known: dict[str, int] | None = None, fetch=None) -> l
     known = known or prices()
     fetch = fetch or (lambda url: urllib.request.urlopen(url, timeout=20).read().decode("utf-8", "replace"))
     issues = []
+    # 29.11.2026: снятый с продажи товар (available: False) живёт в каталоге с ценой, но касса
+    # показывает waitlist без суммы. Аудит считал это расхождением и всегда был красным —
+    # настоящая ошибка тонула в ложной.
+    from nidhipati_proof.payment_hub.checkout import PRODUCTS
+    unavailable = {slug for slug, meta in PRODUCTS.items() if meta.get("available") is False}
     for slug, price in sorted(known.items()):
         try:
             body = fetch(CASHIER + slug)
@@ -98,7 +110,16 @@ def cashier_price_problems(known: dict[str, int] | None = None, fetch=None) -> l
             issues.append({"level": "warn", "slug": slug, "page": CASHIER + slug,
                            "why": f"страница оплаты не открылась: {type(exc).__name__}"})
             continue
-        if f"${price}" not in body and f"{price} USD" not in body:
+        shows_price = f"${price}" in body or f"{price} USD" in body
+        if slug in unavailable:
+            if shows_price:
+                issues.append({"level": "error", "slug": slug, "page": CASHIER + slug,
+                               "why": f"товар снят с продажи (available: False), но касса показывает ${price}"})
+            elif "не продаётся" not in body.lower() and "waitlist" not in body.lower():
+                issues.append({"level": "warn", "slug": slug, "page": CASHIER + slug,
+                               "why": "товар снят с продажи, но страница не говорит об этом прямо"})
+            continue
+        if not shows_price:
             issues.append({"level": "error", "slug": slug, "page": CASHIER + slug,
                            "why": f"на странице оплаты нет цены ${price} из каталога"})
         if slug.endswith("-founding"):

@@ -130,7 +130,9 @@ def test_unreachable_product_is_reported():
     issues = pc.unreachable_products([], {})
     slugs = {i["slug"] for i in issues}
     assert slugs, "все товары кассы должны попасть в отчёт, если страниц нет"
-    assert all(i["level"] == "warn" for i in issues)
+    # warn — потерянная ссылка; info — снятый с продажи товар (лист ожидания), это норма
+    assert {i["level"] for i in issues} <= {"warn", "info"}
+    assert any(i["level"] == "warn" for i in issues)
 
 
 def test_wrong_price_next_to_link_is_an_error():
@@ -172,3 +174,44 @@ def test_cashier_wrong_price_is_an_error_and_missing_anchor_is_a_warning():
     levels = {(i["slug"], i["level"]) for i in issues}
     assert ("agent-spend-audit-founding", "error") in levels
     assert ("agent-spend-audit-founding", "warn") in levels
+
+
+def test_unavailable_product_waitlist_is_not_an_error():
+    """29.11.2026: снятый товар показывается без цены — это норма, а не расхождение."""
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location(
+        "pc", Path(__file__).resolve().parents[1] / "scripts" / "price_consistency.py")
+    pc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pc)
+
+    def fetch(url):
+        if "channel-vault-export" in url:
+            return "<h1>Channel Vault</h1><p>Не продаётся — в листе ожидания</p>"
+        return "<p>199 USD</p>"
+
+    issues = pc.cashier_price_problems(known={"channel-vault-export": 19, "agent-spend-audit": 199},
+                                       fetch=fetch)
+    assert [i for i in issues if i["slug"] == "channel-vault-export"] == []
+
+
+def test_unavailable_product_showing_price_is_an_error():
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location(
+        "pc2", Path(__file__).resolve().parents[1] / "scripts" / "price_consistency.py")
+    pc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pc)
+
+    def fetch(url):
+        if "channel-vault-export" in url:
+            return "<p>19 USD</p><a>Оплатить</a>"
+        return "<p>199 USD</p>"
+
+    issues = pc.cashier_price_problems(known={"channel-vault-export": 19, "agent-spend-audit": 199},
+                                       fetch=fetch)
+    errs = [i for i in issues if i["slug"] == "channel-vault-export"]
+    assert errs and errs[0]["level"] == "error"
+    assert "снят с продажи" in errs[0]["why"]
