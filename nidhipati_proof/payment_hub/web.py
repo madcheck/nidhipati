@@ -482,6 +482,13 @@ def _handle_confirm(payload: Mapping[str, Any]):
 
 def _handle_create(payload: dict[str, Any]):
     order_id = str(payload.get("order_id") or "").strip()
+    product_id = str(payload.get("product_id") or payload.get("product") or "").strip()
+    if product_id:
+        from .checkout import is_available
+
+        if not is_available(product_id):
+            return _json(409, {"error": "not_available", "code": "NOT_AVAILABLE", "retryable": False,
+                               "hint": "продукт ещё не собран: оплату не принимаем, оформляется waitlist"})
     amount_fiat = str(payload.get("amount_fiat") or "").strip()
     currency = str(payload.get("currency") or "USD").strip().upper()
     product_id = str(payload.get("product_id") or "nidhipati").strip()

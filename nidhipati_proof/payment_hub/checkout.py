@@ -63,6 +63,9 @@ PRODUCTS = {
         "email_subject": "Site Guard $49 — оплата получена",
     },
     "channel-vault-export": {
+        # 29.11.2026: продукт не собран, но касса продавала его за 19 USD «ZIP за 24 часа».
+        # Пока код не готов — только waitlist: деньги вперёд за несуществующую выдачу это возврат.
+        "available": False,
         "title": "Channel Vault — бэкап Telegram-канала",
         "price_usd": "19",
         "summary": ("Полный экспорт постов, медиа и списка участников в ZIP. Один канал, один экспорт; "
@@ -391,6 +394,35 @@ def resolve_product(product: str, seats_left: int | None) -> str:
     return product
 
 
+def is_available(product: str) -> bool:
+    """Можно ли продавать товар сейчас. По умолчанию — да; `available: False` — waitlist."""
+    spec = PRODUCTS.get(product)
+    return bool(spec) and spec.get("available", True) is not False
+
+
+WAITLIST_HTML = """<!doctype html><html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title} — скоро</title>
+<body style="font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:6vh auto;padding:0 20px;color:#16181d">
+<h1 style="font-size:1.5rem;margin:0 0 8px">{title}</h1>
+<div class="box" style="border:1px solid #dfe3ea;border-radius:12px;padding:16px;margin:16px 0">
+<p><b>Пока не продаётся.</b> Продукт ещё собирается — оплату не принимаем, чтобы не обещать выдачу,
+которой нет.</p>
+<p>{summary}</p>
+<p>Нужен сейчас? Ответьте на письмо, в котором пришла эта ссылка: скажем, когда будет готово, и
+предложим замену, если ждать некогда.</p>
+</div>
+</body></html>"""
+
+
+def waitlist_page(product: str) -> tuple[str, str, str] | None:
+    spec = PRODUCTS.get(product)
+    if not spec:
+        return None
+    html = WAITLIST_HTML.format(title=spec["title"], summary=spec["summary"])
+    return html, spec["title"], spec["price_usd"]
+
+
 def card_page(product: str, amount: str | None = None) -> tuple[str, str, str] | None:
     """Страница оплаты картой: одна кнопка → провайдерская форма → USDC нам.
 
@@ -401,6 +433,8 @@ def card_page(product: str, amount: str | None = None) -> tuple[str, str, str] |
     spec = PRODUCTS.get(product)
     if not spec:
         return None
+    if not is_available(product):
+        return waitlist_page(product)
     price = str(amount or spec["price_usd"])
     html = CARD_HTML.format(title=spec["title"], price=price, summary=spec["summary"],
                             delivery=spec["delivery"], product=product)
