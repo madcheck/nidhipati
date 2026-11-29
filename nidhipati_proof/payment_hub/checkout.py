@@ -397,7 +397,11 @@ def resolve_product(product: str, seats_left: int | None) -> str:
 def is_available(product: str) -> bool:
     """Можно ли продавать товар сейчас. По умолчанию — да; `available: False` — waitlist."""
     spec = PRODUCTS.get(product)
-    return bool(spec) and spec.get("available", True) is not False
+    if spec is None:
+        # Неизвестный товар — не «недоступен»: пусть обычный путь ответит своей ошибкой (400),
+        # иначе он маскируется под waitlist (нашли тестом 29.11.2026).
+        return True
+    return spec.get("available", True) is not False
 
 
 WAITLIST_HTML = """<!doctype html><html lang="ru"><meta charset="utf-8">
