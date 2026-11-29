@@ -121,3 +121,29 @@ def test_every_cashier_product_is_offered_somewhere():
                 blob += path.read_text(encoding="utf-8", errors="ignore")
     missing = [key for key in PRODUCTS if key not in blob]
     assert not missing, f"в кассе есть, на страницах нет: {missing}"
+
+
+def test_unreachable_product_is_reported():
+    """29.11.2026: сверка шла только «страница → касса». SKU без ссылок никто не видел."""
+    import price_consistency as pc
+
+    issues = pc.unreachable_products([], {})
+    slugs = {i["slug"] for i in issues}
+    assert slugs, "все товары кассы должны попасть в отчёт, если страниц нет"
+    assert all(i["level"] == "warn" for i in issues)
+
+
+def test_wrong_price_next_to_link_is_an_error():
+    import price_consistency as pc
+
+    known = pc.prices()
+    issue = pc.scan_text("href='?product=root-check'>Root Check $500</a>", known)
+    assert any(i["level"] == "error" and "в кассе" in i["why"] for i in issue)
+
+
+def test_landing_pages_beyond_index_html_are_scanned():
+    """vajra.html и root-check.html вели в кассу, но не проверялись: glob был только */index.html."""
+    import price_consistency as pc
+
+    names = {str(p) for p in pc.page_files()}
+    assert any(n.endswith("0vas/root-check.html") for n in names)

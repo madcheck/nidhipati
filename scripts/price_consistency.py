@@ -53,8 +53,28 @@ def page_files() -> list[Path]:
     files: list[Path] = []
     if LANDING.exists():
         files.extend(sorted(LANDING.glob("*/index.html")))
+        # 29.11.2026: страницы вроде `0vas/vajra.html` тоже ведут в кассу, но в обход
+        # `*/index.html` их цены никто не сверял.
+        files.extend(sorted(LANDING.rglob("*.html")))
     files.extend(p for p in EXTRA_PAGES if p.exists())
     return files
+
+
+def unreachable_products(issues: list[dict], texts: dict[str, str]) -> list[dict]:
+    """Товар в кассе, на который нет ни одной ссылки — его нельзя купить.
+
+    29.11.2026: сверка шла только в одну сторону (страница → касса). SKU, выпавший из всех
+    страниц, оставался «в продаже» в каталоге и кассе, но покупатель до него не доходил.
+    """
+    linked = set()
+    for text in texts.values():
+        linked.update(PRODUCT_RE.findall(text))
+    known = prices()
+    for slug in sorted(known):
+        if slug not in linked:
+            issues.append({"level": "warn", "slug": slug,
+                           "why": f"товар в кассе ${known[slug]}, но ни одна страница на него не ссылается"})
+    return issues
 
 
 def malformed_links(text: str) -> list[dict]:
@@ -100,13 +120,17 @@ def run(files: list[Path] | None = None) -> dict:
     known = prices()
     files = files if files is not None else page_files()
     report: list[dict] = []
+    texts: dict[str, str] = {}
     for path in files:
         try:
             text = path.read_text(encoding="utf-8")
         except OSError:
             continue
+        texts[str(path)] = text
         for issue in scan_text(text, known):
             report.append({**issue, "page": str(path)})
+    for issue in unreachable_products([], texts):
+        report.append({**issue, "page": "(все страницы)"})
     errors = [r for r in report if r["level"] == "error"]
     return {"pages": len(files), "issues": report, "errors": len(errors),
             "ok": not errors, "products_in_cashier": len(known)}
